@@ -155,25 +155,42 @@ function loadStoredData() {
     if (fs.existsSync(targetFile)) {
       const raw = fs.readFileSync(targetFile, 'utf-8');
       const parsed = JSON.parse(raw);
-      clients = parsed.clients || seedClients;
-      campaignUpdates = parsed.campaignUpdates || [];
-      topUps = parsed.topUps || [];
-      apiLogs = parsed.apiLogs || [];
+      clients = Array.isArray(parsed.clients) ? parsed.clients : seedClients;
+      campaignUpdates = Array.isArray(parsed.campaignUpdates) ? parsed.campaignUpdates : [];
+      topUps = Array.isArray(parsed.topUps) ? parsed.topUps : [];
+      apiLogs = Array.isArray(parsed.apiLogs) ? parsed.apiLogs : [];
       console.log('Loaded agency data from', targetFile);
     } else {
       clients = seedClients;
+      campaignUpdates = [];
+      topUps = [];
+      apiLogs = [];
       saveData();
     }
   } catch (err) {
     console.error('Error loading store.json, using seed data:', err);
     clients = seedClients;
+    campaignUpdates = [];
+    topUps = [];
+    apiLogs = [];
   }
 }
 
 // Save data function
 function saveData() {
-  const content = JSON.stringify({ clients, campaignUpdates, topUps, apiLogs: apiLogs.slice(0, 100) }, null, 2);
   try {
+    if (!Array.isArray(clients)) clients = seedClients;
+    if (!Array.isArray(campaignUpdates)) campaignUpdates = [];
+    if (!Array.isArray(topUps)) topUps = [];
+    if (!Array.isArray(apiLogs)) apiLogs = [];
+
+    const content = JSON.stringify({ 
+      clients, 
+      campaignUpdates, 
+      topUps, 
+      apiLogs: apiLogs.slice(0, 100) 
+    }, null, 2);
+
     const dir = getWritableDir();
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
@@ -185,9 +202,9 @@ function saveData() {
       if (!fs.existsSync(tmpDir)) {
         fs.mkdirSync(tmpDir, { recursive: true });
       }
-      fs.writeFileSync(path.join(tmpDir, 'store.json'), content);
+      fs.writeFileSync(path.join(tmpDir, 'store.json'), JSON.stringify({ clients, campaignUpdates, topUps, apiLogs: apiLogs.slice(0, 100) }, null, 2));
     } catch (tmpErr) {
-      // Memory fallback if filesystem is completely read-only
+      // Memory fallback if filesystem is read-only
       console.warn('In-memory mode active (filesystem read-only)');
     }
   }
@@ -203,6 +220,7 @@ app.use(express.json());
 
 // Logging & Auth Middleware
 app.use((req: Request, res: Response, next: NextFunction) => {
+  try {
     const isApi = req.path.startsWith('/api') || ['/health', '/clients', '/updates', '/topups', '/logs', '/reset', '/openapi.json'].includes(req.path);
     // Exclude static assets from API logs
     if (!isApi) {
@@ -229,19 +247,19 @@ app.use((req: Request, res: Response, next: NextFunction) => {
     res.send = function (body) {
       try {
         if (typeof body === 'string') {
-          responseBody = JSON.parse(body);
+          try {
+            responseBody = JSON.parse(body);
+          } catch {
+            responseBody = { summary: 'Non-JSON response' };
+          }
         } else {
           responseBody = body;
         }
-      } catch {
-        responseBody = { summary: 'Non-JSON response' };
-      }
 
-      const durationMs = Date.now() - startTime;
+        const durationMs = Date.now() - startTime;
 
-      // Do not log the GET /api/logs call itself to avoid infinite scroll loop
-      if (req.path !== '/api/logs' && req.path !== '/logs') {
-        try {
+        // Do not log the GET /api/logs call itself to avoid infinite scroll loop
+        if (req.path !== '/api/logs' && req.path !== '/logs') {
           const clientIp = (req.headers['x-forwarded-for'] as string) || req.socket?.remoteAddress || '127.0.0.1';
           const logEntry: ApiLogData = {
             id: 'log_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
@@ -256,21 +274,25 @@ app.use((req: Request, res: Response, next: NextFunction) => {
             durationMs,
           };
 
+          if (!Array.isArray(apiLogs)) apiLogs = [];
           apiLogs.unshift(logEntry);
           if (apiLogs.length > 200) {
             apiLogs = apiLogs.slice(0, 200);
           }
           saveData();
-        } catch (logErr) {
-          console.error('Error writing API log:', logErr);
         }
+      } catch (logErr) {
+        console.error('Error writing API log:', logErr);
       }
 
       return originalSend.apply(res, arguments as any);
     };
+  } catch (middlewareErr) {
+    console.error('Logging middleware error:', middlewareErr);
+  }
 
-    next();
-  });
+  next();
+});
 
   // Auth Guard Helper
   const requireAuth = (req: Request, res: Response, next: NextFunction) => {
@@ -746,6 +768,16 @@ app.use((req: Request, res: Response, next: NextFunction) => {
     };
 
     res.json(openApiSpec);
+  });
+
+  // Global Express Error Handler
+  app.use((err: any, req: Request, res: Response, next: NextFunction) => {
+    console.error('Unhandled Express Error:', err);
+    res.status(500).json({
+      success: false,
+      error: 'Internal Server Error',
+      message: err?.message || 'An unexpected error occurred on the server.',
+    });
   });
 
   async function startServer() {
