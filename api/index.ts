@@ -244,11 +244,205 @@ app.post(['/api/reset'], requireAuth, (_req: any, res: any) => {
 });
 
 app.get(['/api/openapi.json'], (req: any, res: any) => {
-  const serverUrl = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
+  // Force HTTPS — Vercel always serves over HTTPS; req.protocol may wrongly return 'http'
+  const host = req.get('host') || 'test2-five-delta-99.vercel.app';
+  const serverUrl = process.env.APP_URL || `https://${host}`;
+
   res.json({
     openapi: '3.1.0',
-    info: { title: 'Agency AI Management API', version: '1.0.0' },
-    servers: [{ url: serverUrl }],
+    info: {
+      title: 'Agency AI Management API',
+      description: `REST API for managing agency clients, logging ad campaign spend in USD & BDT, and tracking balance top-ups. Use Bearer token: ${SECRET_TOKEN}`,
+      version: '1.0.0',
+    },
+    servers: [{ url: serverUrl, description: 'Vercel Production' }],
+    paths: {
+      '/api/clients': {
+        get: {
+          operationId: 'getClients',
+          summary: 'Get all clients with metrics',
+          description: 'Returns all agency clients with total spent (USD & BDT), remaining balances, and campaign statuses.',
+          security: [{ BearerAuth: [] }],
+          responses: {
+            '200': {
+              description: 'List of clients with summary',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      success: { type: 'boolean' },
+                      summary: {
+                        type: 'object',
+                        properties: {
+                          totalClients: { type: 'integer' },
+                          totalSpentUSD: { type: 'number' },
+                          totalSpentBDT: { type: 'number' },
+                          totalRemainingBalanceUSD: { type: 'number' },
+                          totalRemainingBalanceBDT: { type: 'number' },
+                          activeCampaigns: { type: 'integer' },
+                        },
+                      },
+                      clients: { type: 'array', items: { '$ref': '#/components/schemas/Client' } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        post: {
+          operationId: 'addClient',
+          summary: 'Add a new client',
+          security: [{ BearerAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['name'],
+                  properties: {
+                    name: { type: 'string', example: 'Bengal Retail Ltd' },
+                    company: { type: 'string', example: 'Bengal Group' },
+                    initialBalanceUSD: { type: 'number', example: 500 },
+                    usdToBdtRate: { type: 'number', example: 122.5 },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '201': { description: 'Client created' },
+            '401': { description: 'Unauthorized' },
+          },
+        },
+      },
+      '/api/updates': {
+        post: {
+          operationId: 'logCampaignUpdate',
+          summary: 'Log daily campaign spend & metrics',
+          description: 'Deducts spentUSD from client balance and logs impressions, clicks, leads.',
+          security: [{ BearerAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['spentUSD'],
+                  properties: {
+                    clientId: { type: 'string', example: 'client_1' },
+                    clientName: { type: 'string', example: 'Bengal E-Commerce Ltd' },
+                    spentUSD: { type: 'number', example: 75.5 },
+                    impressions: { type: 'integer', example: 25000 },
+                    clicks: { type: 'integer', example: 1200 },
+                    leads: { type: 'integer', example: 45 },
+                    campaignStatus: {
+                      type: 'string',
+                      enum: ['ACTIVE', 'PAUSED', 'LEARNING', 'COMPLETED', 'LOW_BUDGET', 'NO_CAMPAIGN'],
+                    },
+                    notes: { type: 'string', example: 'Meta Retargeting Campaign' },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': { description: 'Update logged successfully' },
+            '404': { description: 'Client not found' },
+            '401': { description: 'Unauthorized' },
+          },
+        },
+      },
+      '/api/topups': {
+        post: {
+          operationId: 'topupClientBalance',
+          summary: 'Top-up a client balance',
+          description: 'Adds USD to client remaining balance (auto-converts to BDT).',
+          security: [{ BearerAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['amountUSD'],
+                  properties: {
+                    clientId: { type: 'string', example: 'client_1' },
+                    clientName: { type: 'string', example: 'Bengal E-Commerce Ltd' },
+                    amountUSD: { type: 'number', example: 500 },
+                    notes: { type: 'string', example: 'Bank Transfer #4819' },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': { description: 'Top-up applied' },
+            '401': { description: 'Unauthorized' },
+          },
+        },
+      },
+      '/api/logs': {
+        get: {
+          operationId: 'getApiLogs',
+          summary: 'Get API activity logs',
+          responses: { '200': { description: 'List of recent API calls' } },
+        },
+        delete: {
+          operationId: 'clearApiLogs',
+          summary: 'Clear all API logs',
+          responses: { '200': { description: 'Logs cleared' } },
+        },
+      },
+      '/api/reset': {
+        post: {
+          operationId: 'resetData',
+          summary: 'Reset all data to seed values',
+          security: [{ BearerAuth: [] }],
+          responses: { '200': { description: 'Data reset' } },
+        },
+      },
+      '/api/health': {
+        get: {
+          operationId: 'healthCheck',
+          summary: 'API health check',
+          responses: { '200': { description: 'OK' } },
+        },
+      },
+    },
+    components: {
+      securitySchemes: {
+        BearerAuth: {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'API_TOKEN',
+          description: `Use token: ${SECRET_TOKEN}`,
+        },
+      },
+      schemas: {
+        Client: {
+          type: 'object',
+          properties: {
+            id: { type: 'string' },
+            name: { type: 'string' },
+            company: { type: 'string' },
+            spentUSD: { type: 'number' },
+            spentBDT: { type: 'number' },
+            remainingBalanceUSD: { type: 'number' },
+            remainingBalanceBDT: { type: 'number' },
+            usdToBdtRate: { type: 'number' },
+            lastCampaignStatus: { type: 'string' },
+            totalImpressions: { type: 'integer' },
+            totalClicks: { type: 'integer' },
+            totalLeads: { type: 'integer' },
+            createdAt: { type: 'string' },
+            updatedAt: { type: 'string' },
+          },
+        },
+      },
+    },
   });
 });
 
