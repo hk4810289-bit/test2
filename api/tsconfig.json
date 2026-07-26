@@ -1,15 +1,14 @@
 {
   "compilerOptions": {
     "target": "ES2020",
-    "module": "CommonJS",
-    "moduleResolution": "node",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
     "esModuleInterop": true,
     "allowSyntheticDefaultImports": true,
     "skipLibCheck": true,
     "strict": false,
     "resolveJsonModule": true,
-    "outDir": "./dist",
-    "rootDir": "../"
+    "jsx": "react-jsx"
   },
-  "include": ["../server.ts", "./index.ts"]
+  "include": ["./index.ts"]
 }
