@@ -114,11 +114,24 @@ app.use(express.json());
 
 // Auth middleware
 const requireAuth = (req: any, res: any, next: any) => {
-  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
-  if (token !== SECRET_TOKEN) {
-    return res.status(401).json({ success: false, error: 'Unauthorized', message: `Invalid token. Expected: Bearer ${SECRET_TOKEN}` });
+  // Extract token from Authorization header (Bearer <token>) or ?token= query param
+  const authHeader = req.headers.authorization || '';
+  const headerToken = authHeader.replace(/^Bearer\s+/i, '').trim();
+  const queryToken = req.query?.token || '';
+  const receivedToken = headerToken || queryToken;
+
+  console.log(`[auth] received token: "${receivedToken}" | expected: "${SECRET_TOKEN}"`);
+
+  if (receivedToken === SECRET_TOKEN) {
+    return next();
   }
-  next();
+
+  return res.status(401).json({
+    success: false,
+    error: 'Unauthorized',
+    hint: `Send header: Authorization: Bearer ${SECRET_TOKEN}`,
+    received: receivedToken ? `"${receivedToken}"` : '(none)',
+  });
 };
 
 // ─── Routes ───────────────────────────────────────────────────────────────────
